@@ -20,7 +20,7 @@ MCP client (host) ──MCP stdio──▶ host/vmui_mcp.py ──tart exec─�
 | Path | What it is |
 |---|---|
 | `guest/vmui.swift` | Helper that runs inside the VM: AX tree, find, hit-test, AX actions, synthetic mouse and keyboard. |
-| `host/vmui_mcp.py` | MCP server (Python stdlib only). Each tool is one `tart exec` call. Installs the helper into the VM when it is missing. |
+| `host/vmui_mcp.py` | MCP server (Python stdlib only). Each tool is one `tart exec` call. Copies the helper into the VM when it is missing or differs from the host build. |
 | `host/mcp_call.py` | Command-line MCP client for testing tools by hand. |
 | `build.sh` | Compiles the helper; `./build.sh <vm>` also installs it. |
 
@@ -100,8 +100,14 @@ restart or reconnect it. `vm_list_apps` reports which VM is in use.
 | Variable | Meaning | Default |
 |---|---|---|
 | `TART_VM` | Name of the Tart VM to control (from `tart list`) | the single running local VM |
-| `VMUI_HELPER` | Path of the helper inside the VM | `/Users/admin/.local/bin/vmui` |
-| `VMUI_BINARY` | Helper binary on the host, pushed into the VM when missing | `build/vmui` |
+| `VMUI_HELPER` | Path of the helper inside the VM | `~/.local/bin/vmui` of the VM user |
+| `VMUI_BINARY` | Helper binary on the host, copied into the VM when the VM's copy is missing or different | `build/vmui` |
+
+### Updating
+
+After `git pull`, run `./build.sh`. The next time the server uses a VM, it
+notices the VM's helper differs from the new build and replaces it, so you don't
+need to reinstall by hand in each VM or clone.
 | `TART_BIN` | `tart` executable | `tart` on `PATH` |
 
 ## Tools
@@ -141,7 +147,8 @@ python3 host/mcp_call.py vm_screenshot '{}' --save /tmp/shot.jpg
 python3 host/mcp_call.py vm_screenshot '{}' -- vm_click '{"x":300,"y":200,"from_screenshot":true}'
 ```
 
-The helper also works directly: `tart exec <vm-name> /Users/admin/.local/bin/vmui help`.
+The helper also works directly: `tart exec <vm-name> /Users/admin/.local/bin/vmui help`
+(the path is `~/.local/bin/vmui` of the VM user; `admin` on the Cirrus Labs images).
 
 ## Known limits
 
@@ -151,11 +158,41 @@ The helper also works directly: `tart exec <vm-name> /Users/admin/.local/bin/vmu
 - Some apps report stale frames for scrolled content (Finder's sidebar rows, for
   example); `vm_ax_press` by path still works.
 - macOS blocks synthetic typing into secure (password) fields.
+- Key combos accept the modifiers `cmd`, `shift`, `alt` (`opt`), `ctrl` and `fn`;
+  anything else is rejected rather than guessed.
 - Text is typed as Unicode, so autocorrect and auto-capitalization in the target
   app still apply.
 - One `tart exec` per call costs roughly 100–300 ms. Fine for testing; a
   persistent guest-side daemon would be the next step for speed.
 - Main display only.
+
+## Security considerations
+
+tart-vmui gives whatever drives it full control of the VM's user interface. Keep
+the following in mind, especially when the driver is an AI model.
+
+- **The VM is the trust boundary.** Every tool acts inside the VM as the logged-in
+  user, with the Accessibility and Screen Recording rights the guest agent holds.
+  Treat the VM as disposable: use snapshots (`tart clone`), and keep personal
+  accounts, real credentials and sensitive files out of it.
+- **Tool results are untrusted input.** Accessibility text, window titles, field
+  values and screenshots all come from apps in the VM. A web page or document
+  open there can contain text written to manipulate the model reading it (prompt
+  injection). Review what the agent is asked to do, and prefer clients that ask
+  for approval before acting.
+- **The VM can reach your network.** With Tart's default shared (NAT) networking
+  the guest can connect to services on the host and, usually, your local network.
+  Consider `tart run --net-softnet` (Softnet) to limit it to the internet.
+- **The clipboard is shared by default.** `tart run` shares the clipboard between
+  host and guest when the guest agent is installed, so anything in the VM can read
+  what you copy on the host. Start the VM with `--no-clipboard` if that matters.
+- **Shared folders.** If you pass folders with `tart run --dir`, add `:ro` unless
+  the VM needs to write to them.
+- **What the server itself does.** It runs only `tart` on the host and passes tool
+  arguments to the helper as separate arguments, never through a shell. Secure
+  (password) fields in the VM reject the synthetic typing it uses.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Related projects
 

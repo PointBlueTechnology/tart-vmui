@@ -23,15 +23,40 @@ func fail(_ msg: String, code: Int32 = 1) -> Never {
     exit(code)
 }
 
-var argv = Array(CommandLine.arguments.dropFirst())
-let command = argv.isEmpty ? "help" : argv.removeFirst()
+let vmuiVersion = "0.1.3"
 
-func opt(_ name: String) -> String? {
-    guard let i = argv.firstIndex(of: "--" + name), i + 1 < argv.count else { return nil }
-    return argv[i + 1]
+/// Options that take no value. Every other `--name` consumes the next argument as its
+/// value, even when that value itself starts with "--" (e.g. searching for the text "--role").
+let flagNames: Set<String> = ["menus"]
+
+var rawArgs = Array(CommandLine.arguments.dropFirst())
+let command = rawArgs.isEmpty ? "help" : rawArgs.removeFirst()
+
+/// Options parsed strictly left to right, so a value can never be mistaken for an option.
+let (options, flags): ([String: String], Set<String>) = {
+    var o: [String: String] = [:], f: Set<String> = []
+    var i = 0
+    while i < rawArgs.count {
+        let a = rawArgs[i]
+        guard a.hasPrefix("--"), a.count > 2 else { fail("unexpected argument '\(a)'", code: 2) }
+        let name = String(a.dropFirst(2))
+        if flagNames.contains(name) {
+            f.insert(name); i += 1
+        } else {
+            guard i + 1 < rawArgs.count else { fail("--\(name) needs a value", code: 2) }
+            o[name] = rawArgs[i + 1]; i += 2
+        }
+    }
+    return (o, f)
+}()
+
+func opt(_ name: String) -> String? { options[name] }
+func flag(_ name: String) -> Bool { flags.contains(name) }
+func intOpt(_ name: String, _ def: Int) -> Int {
+    guard let s = opt(name) else { return def }
+    guard let v = Int(s) else { fail("--\(name) must be an integer, got '\(s)'", code: 2) }
+    return v
 }
-func flag(_ name: String) -> Bool { argv.contains("--" + name) }
-func intOpt(_ name: String, _ def: Int) -> Int { opt(name).flatMap { Int($0) } ?? def }
 func dblOpt(_ name: String) -> Double? { opt(name).flatMap { Double($0) } }
 func requireDbl(_ name: String) -> Double {
     guard let v = dblOpt(name) else { fail("missing or invalid --\(name)") }
@@ -196,9 +221,18 @@ struct NodeInfo {
 }
 
 
-func resolvePath(_ root: AXUIElement, _ path: String) -> AXUIElement {
+/// Paths are child indexes from the app element, e.g. "0.2.1". The tree prints the app
+/// itself as "app", so "app" and an "app." prefix are accepted too.
+func normalizePath(_ path: String) -> String {
+    if path == "app" { return "" }
+    if path.hasPrefix("app.") { return String(path.dropFirst(4)) }
+    return path
+}
+
+func resolvePath(_ root: AXUIElement, _ rawPath: String) -> AXUIElement {
     var cur = root
-    if path.isEmpty || path == "app" { return root }
+    let path = normalizePath(rawPath)
+    if path.isEmpty { return root }
     for part in path.split(separator: ".") {
         guard let i = Int(part) else { fail("bad path component '\(part)' in \(path)") }
         let kids = children(cur)
@@ -246,7 +280,7 @@ func cmdTree() {
     let maxNodes = intOpt("max", 600)
     let includeMenus = flag("menus")
     let json = opt("format") == "json"
-    let start = opt("path") ?? ""
+    let start = normalizePath(opt("path") ?? "")
     let startEl = resolvePath(root, start)
 
     var count = 0
@@ -434,7 +468,9 @@ func cmdDrag() {
 
 func cmdScroll() {
     if let x = dblOpt("x"), let y = dblOpt("y") { moveMouse(CGPoint(x: x, y: y)) }
-    let dy = Int32(intOpt("dy", 0)), dx = Int32(intOpt("dx", 0))
+    // Clamp: a huge value would overflow Int32, and no real scroll needs more than this.
+    let dy = Int32(max(-10_000, min(10_000, intOpt("dy", 0))))
+    let dx = Int32(max(-10_000, min(10_000, intOpt("dx", 0))))
     // Positive dy scrolls content up (toward the top); negative scrolls down.
     post(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
     emit(["ok": true, "dy": Int(dy), "dx": Int(dx)])
@@ -462,7 +498,9 @@ func modifierFlags(_ spec: String) -> CGEventFlags {
         case "alt", "opt", "option": f.insert(.maskAlternate)
         case "ctrl", "control": f.insert(.maskControl)
         case "fn": f.insert(.maskSecondaryFn)
-        default: break
+        default:
+            // Never guess: a dropped modifier turns a shortcut into typed text.
+            fail("unknown modifier '\(m)' in '\(spec)'. Use cmd, shift, alt (opt), ctrl or fn.", code: 2)
         }
     }
     return f
@@ -505,6 +543,13 @@ func cmdKey() {
     guard let keys = opt("keys") else { fail("key needs --keys, e.g. cmd+shift+n or return") }
     // Allow a space-separated sequence: "cmd+a delete"
     let combos = keys.split(separator: " ").map(String.init)
+    guard !combos.isEmpty else { fail("--keys is empty", code: 2) }
+    // Validate the whole sequence before pressing anything, so a typo can't leave it half done.
+    for c in combos {
+        let parts = c.lowercased().split(separator: "+").map(String.init)
+        guard let k = parts.last, keyCodes[k] != nil else { fail("unknown key in '\(c)'", code: 2) }
+        _ = modifierFlags(parts.dropLast().joined(separator: "+"))
+    }
     for c in combos { pressKey(c) }
     emit(["ok": true, "pressed": combos])
 }
@@ -525,7 +570,8 @@ func cmdType() {
     func flush() { if !buf.isEmpty { typeChunk(buf); buf = "" } }
     for ch in text {
         switch ch {
-        case "\n", "\r": flush(); pressKey("return")
+        // Swift treats "\r\n" as a single Character, so it needs its own case.
+        case "\n", "\r", "\r\n": flush(); pressKey("return")
         case "\t": flush(); pressKey("tab")
         default:
             buf.append(ch)
@@ -553,10 +599,12 @@ vmui <command> [options]
   scroll [--x X --y Y] --dy N [--dx N]
   key    --keys "cmd+shift+n"            space-separated sequence allowed
   type   --text "hello"
+  version                                helper version
 Coordinates are global display points, top-left origin (same as AX frames).
 """
 
 switch command {
+case "version": emit(["ok": true, "version": vmuiVersion])
 case "apps": cmdApps()
 case "screen": cmdScreen()
 case "tree": cmdTree()
