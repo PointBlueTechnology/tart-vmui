@@ -2,8 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Drive a Tart macOS VM's UI from the host: read the accessibility tree, press
-controls, click, type, and take screenshots. The agent stays on the host; the VM
+Drive a [Tart](https://tart.run) macOS VM's UI from the host: read the
+accessibility tree, press controls, click, type, and take screenshots. The agent stays on the host; the VM
 needs no Claude login or API key.
 
 ```
@@ -22,7 +22,12 @@ Claude Code (host) ──MCP stdio──▶ host/vmui_mcp.py ──tart exec─�
 
 ## Requirements
 
-- Tart 2.x with the Tart guest agent in the VM (all Cirrus Labs images have it).
+- [Tart](https://github.com/openai/tart) 2.x on an Apple Silicon Mac
+  ([install instructions](https://tart.run/quick-start/)).
+- The [Tart guest agent](https://github.com/openai/tart-guest-agent) running in
+  the VM. The Cirrus Labs macOS images (`ghcr.io/cirruslabs/macos-*`, built from
+  [cirruslabs/macos-image-templates](https://github.com/cirruslabs/macos-image-templates))
+  include it.
 - The guest agent's user-session process must have **Accessibility** permission in
   the VM. On the Cirrus Labs images it already does; `vmui screen` reports
   `"axTrusted": true`. Screenshots also need **Screen Recording**.
@@ -107,6 +112,23 @@ The helper also works directly: `tart exec <vm-name> /Users/admin/.local/bin/vmu
 - One `tart exec` per call costs roughly 100–300 ms. Fine for testing; a
   persistent guest-side daemon would be the next step for speed.
 - Main display only.
+
+## Related projects
+
+- **[Tart](https://tart.run)** ([source](https://github.com/openai/tart)): the
+  virtualization toolset this project builds on. It creates and runs the macOS
+  VMs and provides `tart exec`, which every tool here uses.
+- **[Tart guest agent](https://github.com/openai/tart-guest-agent)**: runs
+  inside the VM and carries out `tart exec` requests, including in the logged-in
+  user's session, which is what gives `vmui` access to the screen and the
+  accessibility API.
+- **[macOS image templates](https://github.com/cirruslabs/macos-image-templates)**:
+  the Cirrus Labs Packer templates behind the `ghcr.io/cirruslabs/macos-*` VM
+  images, with and without Xcode.
+
+tart-vmui is an independent project and is not affiliated with or endorsed by
+the Tart maintainers. Tart is distributed under its own license; see
+[Tart's LICENSE](https://github.com/openai/tart/blob/main/LICENSE) for its terms.
 
 ## License
 
