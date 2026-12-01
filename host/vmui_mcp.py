@@ -34,7 +34,7 @@ BINARY = os.environ.get(
     "VMUI_BINARY",
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "vmui"),
 )
-SERVER_INFO = {"name": "tart-vmui", "title": "Tart VM UI control", "version": "0.1.0",
+SERVER_INFO = {"name": "tart-vmui", "title": "Tart VM UI control", "version": "0.1.1",
                "websiteUrl": "https://github.com/PointBlueTechnology/tart-vmui"}
 
 # Screenshot pixels -> screen points, from the most recent vm_screenshot.
