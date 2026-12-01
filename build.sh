@@ -3,7 +3,7 @@
 # Copyright (c) 2026 PointBlue Technology — https://www.pointbluetech.com
 # Build the guest helper and, if a VM name is given, install it into that running VM.
 #   ./build.sh            build only
-#   ./build.sh mac27      build and install into mac27
+#   ./build.sh <vm-name>  build and install into that running Tart VM (name as in `tart list`)
 set -eu
 cd "$(dirname "$0")"
 mkdir -p build

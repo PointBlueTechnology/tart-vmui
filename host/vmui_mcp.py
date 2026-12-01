@@ -11,7 +11,9 @@ Claude login or API key.
 Stdlib only. Speaks MCP over stdio (newline-delimited JSON-RPC 2.0).
 
 Environment:
-  TART_VM        VM name (default: mac27)
+  TART_VM        Name of the Tart VM to control, exactly as `tart list` shows it.
+                 Optional: when unset, the server uses the one running local VM
+                 and reports an error if none or several are running.
   TART_BIN       tart executable (default: tart on PATH)
   VMUI_HELPER    helper path inside the guest (default: /Users/admin/.local/bin/vmui)
   VMUI_BINARY    host path of the compiled helper, pushed into the guest when missing
@@ -25,7 +27,7 @@ import shutil
 import subprocess
 import sys
 
-VM = os.environ.get("TART_VM", "mac27")
+VM_ENV = os.environ.get("TART_VM", "").strip()
 TART = os.environ.get("TART_BIN") or shutil.which("tart") or "/opt/homebrew/bin/tart"
 HELPER = os.environ.get("VMUI_HELPER", "/Users/admin/.local/bin/vmui")
 BINARY = os.environ.get(
@@ -45,7 +47,27 @@ class ToolError(Exception):
 
 # --------------------------------------------------------------------------- tart
 
+def target_vm():
+    """The VM to control: TART_VM if set, else the single running local VM."""
+    if VM_ENV:
+        return VM_ENV
+    try:
+        vms = json.loads(subprocess.run([TART, "list", "--format", "json"], capture_output=True,
+                                        timeout=30).stdout or b"[]")
+    except Exception as e:
+        raise ToolError(f"TART_VM is not set and `tart list` failed: {e}")
+    running = [v["Name"] for v in vms if v.get("Source") == "local" and v.get("Running")]
+    if len(running) == 1:
+        return running[0]
+    if not running:
+        raise ToolError("TART_VM is not set and no Tart VM is running. Start one with "
+                        "`tart run <name>`, or set TART_VM to the VM to control.")
+    raise ToolError(f"TART_VM is not set and several VMs are running ({', '.join(running)}). "
+                    "Set TART_VM in the MCP server's environment to the one to control.")
+
+
 def tart_exec(args, stdin=None, timeout=60):
+    VM = target_vm()
     try:
         p = subprocess.run(
             [TART, "exec"] + (["-i"] if stdin is not None else []) + [VM] + args,
@@ -54,6 +76,9 @@ def tart_exec(args, stdin=None, timeout=60):
     except subprocess.TimeoutExpired:
         raise ToolError(f"timed out after {timeout}s: {' '.join(args[:3])}")
     err = p.stderr.decode(errors="replace").strip()
+    if p.returncode != 0 and "does not exist" in err.lower():
+        raise ToolError(f"No Tart VM named '{VM}' (from TART_VM). Run `tart list` and set TART_VM "
+                        "to the name of the VM you want to control.")
     if p.returncode != 0 and ("not running" in err.lower() or "guest agent" in err.lower()):
         raise ToolError(f"VM '{VM}' is not reachable: {err}. Start it with `tart run {VM}`.")
     return p.returncode, p.stdout, err
@@ -154,7 +179,7 @@ def t_screenshot(a):
 
 
 def t_list_apps(a):
-    return vmui("apps")
+    return {"vm": target_vm(), **vmui("apps")}
 
 
 def t_ax_tree(a):
@@ -256,7 +281,9 @@ TOOLS = [
      "Screenshot the VM's main display. Returns the image plus the pixel-to-point factor. "
      "Prefer vm_ax_tree/vm_ax_find for locating controls; use screenshots to see visual state.",
      {"max_width": {"type": "integer", "description": "Longest edge in px (default 1568)."}}, []),
-    ("vm_list_apps", t_list_apps, "List running GUI apps in the VM and which one is frontmost.", {}, []),
+    ("vm_list_apps", t_list_apps,
+     "List running GUI apps in the VM and which one is frontmost. Also reports which Tart VM is being controlled.",
+     {}, []),
     ("vm_ax_tree", t_ax_tree,
      "Accessibility tree of an app, one element per line: `path role \"title\" value=… [x,y wxh] (actions)`. "
      "Frames are screen points. Paths are child indexes from the app element and go stale when the UI changes. "

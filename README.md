@@ -30,14 +30,30 @@ Claude Code (host) ──MCP stdio──▶ host/vmui_mcp.py ──tart exec─�
 
 ## Setup
 
+In the commands below, `<vm-name>` is the name of **the Tart VM you want to
+control**, exactly as it appears in the `Name` column of `tart list` (for
+example `sequoia-test`). The VM must be running.
+
 ```sh
-./build.sh mac27                                   # build and install into the running VM
-claude mcp add tart-vmui -e TART_VM=mac27 -- python3 "$PWD/host/vmui_mcp.py"
+tart list                                   # find your VM's name
+./build.sh <vm-name>                        # build the helper and install it into that VM
+claude mcp add -s user tart-vmui -e TART_VM=<vm-name> -- python3 "$PWD/host/vmui_mcp.py"
 ```
 
-Environment variables: `TART_VM` (default `mac27`), `VMUI_HELPER` (path in the
-guest, default `/Users/admin/.local/bin/vmui`), `VMUI_BINARY` (host binary to
-push), `TART_BIN`.
+`TART_VM` tells the MCP server which VM its tools act on. You can leave it out:
+the server then controls whichever local VM is running, and returns an error
+asking you to set `TART_VM` if none or more than one is running. Set it when you
+run several VMs at once, or to make sure tools never act on the wrong one. To
+switch VMs later, re-register the server with the new name (`claude mcp remove
+tart-vmui -s user`, then the `add` command again). `vm_list_apps` reports which
+VM is in use.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `TART_VM` | Name of the Tart VM to control (from `tart list`) | the single running local VM |
+| `VMUI_HELPER` | Path of the helper inside the VM | `/Users/admin/.local/bin/vmui` |
+| `VMUI_BINARY` | Helper binary on the host, pushed into the VM when missing | `build/vmui` |
+| `TART_BIN` | `tart` executable | `tart` on `PATH` |
 
 ## Tools
 
@@ -76,7 +92,7 @@ python3 host/mcp_call.py vm_screenshot '{}' --save /tmp/shot.jpg
 python3 host/mcp_call.py vm_screenshot '{}' -- vm_click '{"x":300,"y":200,"from_screenshot":true}'
 ```
 
-The helper also works directly: `tart exec mac27 /Users/admin/.local/bin/vmui help`.
+The helper also works directly: `tart exec <vm-name> /Users/admin/.local/bin/vmui help`.
 
 ## Known limits
 
