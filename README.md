@@ -3,12 +3,16 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Drive a [Tart](https://tart.run) macOS VM's UI from the host: read the
-accessibility tree, press controls, click, type, and take screenshots. The agent stays on the host; the VM
-needs no Claude login or API key.
+accessibility tree, press controls, click, type, and take screenshots.
+
+tart-vmui is a standard [Model Context Protocol](https://modelcontextprotocol.io)
+(MCP) server, so it works with **any MCP client**: Claude Code, Claude Desktop,
+Codex, Cursor, VS Code, your own agent, or the bundled command-line client. The
+agent stays on the host; the VM needs no AI-client login or API key.
 
 ```
-Claude Code (host) ──MCP stdio──▶ host/vmui_mcp.py ──tart exec──▶ tart-guest-agent ──▶ vmui (guest)
-                                                                                  └──▶ screencapture
+MCP client (host) ──MCP stdio──▶ host/vmui_mcp.py ──tart exec──▶ tart-guest-agent ──▶ vmui (guest)
+                                                                                 └──▶ screencapture
 ```
 
 ## Pieces
@@ -42,16 +46,56 @@ example `sequoia-test`). The VM must be running.
 ```sh
 tart list                                   # find your VM's name
 ./build.sh <vm-name>                        # build the helper and install it into that VM
+```
+
+### Register the server with your MCP client
+
+The server speaks MCP over stdio (it exposes tools only) and needs nothing
+beyond Python 3. Any client that can launch a stdio server can use it: give it
+the command `python3 /absolute/path/to/tart-vmui/host/vmui_mcp.py` and, if you
+want, the environment variable `TART_VM`.
+
+Most clients accept a JSON entry of this shape; the surrounding key (here
+`mcpServers`) and the file it goes in depend on the client, so check its docs:
+
+```json
+{
+  "mcpServers": {
+    "tart-vmui": {
+      "command": "python3",
+      "args": ["/absolute/path/to/tart-vmui/host/vmui_mcp.py"],
+      "env": { "TART_VM": "<vm-name>" }
+    }
+  }
+}
+```
+
+Examples for two command-line clients:
+
+```sh
+# Claude Code
 claude mcp add -s user tart-vmui -e TART_VM=<vm-name> -- python3 "$PWD/host/vmui_mcp.py"
 ```
+
+```toml
+# Codex CLI: ~/.codex/config.toml
+[mcp_servers.tart-vmui]
+command = "python3"
+args = ["/absolute/path/to/tart-vmui/host/vmui_mcp.py"]
+env = { TART_VM = "<vm-name>" }
+```
+
+To try the tools without any AI client, use `host/mcp_call.py` (see
+[Manual testing](#manual-testing)).
+
+### Choosing the VM
 
 `TART_VM` tells the MCP server which VM its tools act on. You can leave it out:
 the server then controls whichever local VM is running, and returns an error
 asking you to set `TART_VM` if none or more than one is running. Set it when you
 run several VMs at once, or to make sure tools never act on the wrong one. To
-switch VMs later, re-register the server with the new name (`claude mcp remove
-tart-vmui -s user`, then the `add` command again). `vm_list_apps` reports which
-VM is in use.
+switch VMs, change `TART_VM` in your client's configuration for the server and
+restart or reconnect it. `vm_list_apps` reports which VM is in use.
 
 | Variable | Meaning | Default |
 |---|---|---|

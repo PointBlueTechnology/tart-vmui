@@ -6,9 +6,10 @@
 Every tool is a `tart exec` call into the guest, running the `vmui` helper
 (accessibility tree + synthetic input) or a stock macOS command. Nothing runs
 inside the VM except what the guest agent starts on request, so the VM needs no
-Claude login or API key.
+AI-client login or API key.
 
-Stdlib only. Speaks MCP over stdio (newline-delimited JSON-RPC 2.0).
+Stdlib only. A standard MCP server over stdio (newline-delimited JSON-RPC 2.0)
+that works with any MCP client.
 
 Environment:
   TART_VM        Name of the Tart VM to control, exactly as `tart list` shows it.
