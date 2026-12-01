@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 PointBlue Technology — https://www.pointbluetech.com
 """vmui MCP server: drive a Tart macOS VM's UI from the host.
 
 Every tool is a `tart exec` call into the guest, running the `vmui` helper
@@ -30,7 +32,8 @@ BINARY = os.environ.get(
     "VMUI_BINARY",
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "vmui"),
 )
-SERVER_INFO = {"name": "tart-vmui", "version": "0.1.0"}
+SERVER_INFO = {"name": "tart-vmui", "title": "Tart VM UI control", "version": "0.1.0",
+               "websiteUrl": "https://github.com/PointBlueTechnology/tart-vmui"}
 
 # Screenshot pixels -> screen points, from the most recent vm_screenshot.
 state = {"shot_factor": None}

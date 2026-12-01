@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 PointBlue Technology — https://www.pointbluetech.com
 # Build the guest helper and, if a VM name is given, install it into that running VM.
 #   ./build.sh            build only
 #   ./build.sh mac27      build and install into mac27

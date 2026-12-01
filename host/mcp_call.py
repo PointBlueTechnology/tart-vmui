@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 PointBlue Technology — https://www.pointbluetech.com
 """Call vmui MCP tools from the command line, through the real MCP protocol.
 
   python3 mcp_call.py list                       # list tools

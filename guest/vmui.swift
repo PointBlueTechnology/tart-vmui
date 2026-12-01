@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 PointBlue Technology — https://www.pointbluetech.com
+
 // vmui — accessibility-tree and input helper that runs inside a macOS guest.
 // Invoked from the host via `tart exec <vm> vmui <command> [--opts]`.
 // All coordinates are global display points (top-left origin), the same space

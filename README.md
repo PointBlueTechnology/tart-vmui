@@ -1,5 +1,7 @@
 # tart-vmui
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Drive a Tart macOS VM's UI from the host: read the accessibility tree, press
 controls, click, type, and take screenshots. The agent stays on the host; the VM
 needs no Claude login or API key.
@@ -89,3 +91,9 @@ The helper also works directly: `tart exec mac27 /Users/admin/.local/bin/vmui he
 - One `tart exec` per call costs roughly 100–300 ms. Fine for testing; a
   persistent guest-side daemon would be the next step for speed.
 - Main display only.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+Built by [PointBlue Technology](https://www.pointbluetech.com).
