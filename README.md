@@ -26,8 +26,10 @@ MCP client (host) ──MCP stdio──▶ host/vmui_mcp.py ──tart exec─�
 
 ## Requirements
 
-- [Tart](https://github.com/openai/tart) 2.x on an Apple Silicon Mac
+- [Tart](https://github.com/openai/tart) 2.x on an Apple Silicon Mac running
+  macOS 14 (Sonoma) or newer, which `tart exec` requires
   ([install instructions](https://tart.run/quick-start/)).
+- A macOS 14 or newer VM: the helper is built for macOS 14+.
 - The [Tart guest agent](https://github.com/openai/tart-guest-agent) running in
   the VM. The Cirrus Labs macOS images (`ghcr.io/cirruslabs/macos-*`, built from
   [cirruslabs/macos-image-templates](https://github.com/cirruslabs/macos-image-templates))
