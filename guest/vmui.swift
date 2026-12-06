@@ -23,7 +23,7 @@ func fail(_ msg: String, code: Int32 = 1) -> Never {
     exit(code)
 }
 
-let vmuiVersion = "0.1.3"
+let vmuiVersion = "0.1.4"
 
 /// Options that take no value. Every other `--name` consumes the next argument as its
 /// value, even when that value itself starts with "--" (e.g. searching for the text "--role").
@@ -237,11 +237,53 @@ func resolvePath(_ root: AXUIElement, _ rawPath: String) -> AXUIElement {
         guard let i = Int(part) else { fail("bad path component '\(part)' in \(path)") }
         let kids = children(cur)
         guard i >= 0, i < kids.count else {
-            fail("path \(path) is stale: index \(i) out of range (\(kids.count) children). Re-read the tree.")
+            fail("path \(path) is stale: index \(i) out of range (\(kids.count) children). Re-read the tree, or select by --id.")
         }
         cur = kids[i]
     }
     return cur
+}
+
+/// Elements searched at most when looking for an identifier, as find does.
+let identifierSearchLimit = 8000
+
+/// Every element under `root` (the menu bar included) whose AXIdentifier is exactly `id`,
+/// with its path. `complete` is false when the search stopped at identifierSearchLimit.
+func elementsWithIdentifier(_ root: AXUIElement, _ id: String) -> (hits: [(AXUIElement, String)], complete: Bool) {
+    var hits: [(AXUIElement, String)] = []
+    var visited = 0
+    func walk(_ e: AXUIElement, _ path: String) {
+        guard visited < identifierSearchLimit else { return }
+        visited += 1
+        if !path.isEmpty, strAttr(e, kAXIdentifierAttribute) == id { hits.append((e, path)) }
+        for (i, c) in children(e).enumerated() { walk(c, path.isEmpty ? "\(i)" : "\(path).\(i)") }
+    }
+    walk(root, "")
+    return (hits, visited < identifierSearchLimit)
+}
+
+/// The element a command acts on: --id, an exact accessibility identifier that must match
+/// exactly one element (stable across runs, unlike a path), or --path. Returns nil only when
+/// neither is given and `required` is false.
+func resolveTarget(_ root: AXUIElement, required: Bool = true) -> (element: AXUIElement, path: String)? {
+    let path = opt("path"), id = opt("id")
+    if path != nil && id != nil { fail("give --path or --id, not both", code: 2) }
+    if let id = id {
+        guard !id.isEmpty else { fail("--id is empty", code: 2) }
+        let (hits, complete) = elementsWithIdentifier(root, id)
+        if hits.isEmpty {
+            fail("no element with identifier '\(id)'" +
+                 (complete ? "" : " in the first \(identifierSearchLimit) elements; select by --path instead"))
+        }
+        if hits.count > 1 {
+            let paths = hits.prefix(5).map { $0.1 }.joined(separator: ", ")
+            fail("identifier '\(id)' matches \(hits.count) elements (\(paths)\(hits.count > 5 ? ", …" : "")); select one by --path")
+        }
+        return hits[0]
+    }
+    if let p = path { return (resolvePath(root, p), p) }
+    if required { fail("\(command) needs --path or --id", code: 2) }
+    return nil
 }
 
 // MARK: - Commands: inspection
@@ -280,8 +322,9 @@ func cmdTree() {
     let maxNodes = intOpt("max", 600)
     let includeMenus = flag("menus")
     let json = opt("format") == "json"
-    let start = normalizePath(opt("path") ?? "")
-    let startEl = resolvePath(root, start)
+    let target = resolveTarget(root, required: false)
+    let start = normalizePath(target?.path ?? "")
+    let startEl = target?.element ?? root
 
     var count = 0
     var truncated = false
@@ -339,8 +382,9 @@ func cmdFind() {
     loadFocus(root)
     let role = opt("role")?.lowercased()
     let text = opt("text")?.lowercased()
+    let exactID = opt("id")
     let limit = intOpt("limit", 30)
-    guard role != nil || text != nil else { fail("find needs --role and/or --text") }
+    guard role != nil || text != nil || exactID != nil else { fail("find needs --role, --text and/or --id") }
     var matches: [[String: Any]] = []
     var visited = 0
 
@@ -357,6 +401,7 @@ func cmdFind() {
             let hay = [info.title, info.desc, info.value, info.ident].compactMap { $0?.lowercased() }
             ok = hay.contains { $0.contains(t) }
         }
+        if ok, let i = exactID { ok = info.ident == i }
         if ok && !path.isEmpty { matches.append(info.dict(path: path)) }
         for (i, c) in children(e).enumerated() {
             walk(c, path.isEmpty ? "\(i)" : "\(path).\(i)")
@@ -385,8 +430,7 @@ func cmdHit() {
 
 func cmdPress() {
     let app = resolveApp()
-    guard let path = opt("path") else { fail("press needs --path") }
-    let e = resolvePath(appElement(app), path)
+    let (e, path) = resolveTarget(appElement(app))!
     let action = opt("action") ?? kAXPressAction
     let err = AXUIElementPerformAction(e, action as CFString)
     guard err == .success else { fail("\(action) failed on \(path) (AXError \(err.rawValue))") }
@@ -395,9 +439,8 @@ func cmdPress() {
 
 func cmdSetValue() {
     let app = resolveApp()
-    guard let path = opt("path") else { fail("setvalue needs --path") }
     guard let value = opt("value") else { fail("setvalue needs --value") }
-    let e = resolvePath(appElement(app), path)
+    let (e, path) = resolveTarget(appElement(app))!
     let err = AXUIElementSetAttributeValue(e, kAXValueAttribute as CFString, value as CFString)
     guard err == .success else { fail("setting AXValue failed on \(path) (AXError \(err.rawValue))") }
     emit(["ok": true, "element": NodeInfo(e).dict(path: path)])
@@ -406,8 +449,7 @@ func cmdSetValue() {
 func cmdFocus() {
     let app = resolveApp()
     let root = appElement(app)
-    if let path = opt("path") {
-        let e = resolvePath(root, path)
+    if let (e, path) = resolveTarget(root, required: false) {
         let err = AXUIElementSetAttributeValue(e, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         guard err == .success else { fail("focusing \(path) failed (AXError \(err.rawValue))") }
         emit(["ok": true, "focused": NodeInfo(e).dict(path: path)])
@@ -588,12 +630,12 @@ let help = """
 vmui <command> [options]
   apps                                   running GUI apps + frontmost
   screen                                 display size (points/pixels), mouse, AX trust
-  tree   [--app N|--pid P] [--path P] [--depth D] [--max M] [--menus] [--format json]
-  find   [--app N] [--role R] [--text T] [--limit L]
+  tree   [--app N|--pid P] [--path P|--id I] [--depth D] [--max M] [--menus] [--format json]
+  find   [--app N] [--role R] [--text T] [--id I] [--limit L]
   hit    --x X --y Y                     element under a point
-  press  [--app N] --path P [--action AXPress]
-  setvalue [--app N] --path P --value V
-  focus  [--app N] [--path P]            focus element, or bring app to front
+  press  [--app N] (--path P | --id I) [--action AXPress]
+  setvalue [--app N] (--path P | --id I) --value V
+  focus  [--app N] [--path P|--id I]     focus element, or bring app to front
   click  --x X --y Y [--button right] [--count 2] [--modifiers cmd+shift]
   drag   --x X --y Y --x2 X --y2 Y [--steps N]
   scroll [--x X --y Y] --dy N [--dx N]
@@ -601,6 +643,8 @@ vmui <command> [options]
   type   --text "hello"
   version                                helper version
 Coordinates are global display points, top-left origin (same as AX frames).
+Paths are child indexes and go stale; --id is an exact accessibility identifier,
+which must match one element, and stays valid across runs.
 """
 
 switch command {
