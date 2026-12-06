@@ -38,7 +38,7 @@ BINARY = os.environ.get(
     "VMUI_BINARY",
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "vmui"),
 )
-SERVER_INFO = {"name": "tart-vmui", "title": "Tart VM UI control", "version": "0.1.3",
+SERVER_INFO = {"name": "tart-vmui", "title": "Tart VM UI control", "version": "0.1.4",
                "websiteUrl": "https://github.com/PointBlueTechnology/tart-vmui"}
 
 # MCP protocol revisions this server can speak, newest first. It only uses tools,
@@ -191,6 +191,20 @@ def app_args(a):
     return ["--app", app] if app else []
 
 
+def target_args(a, required=False):
+    """The element to act on: its path, or its exact accessibility identifier."""
+    path, ident = str_arg(a, "path"), str_arg(a, "id")
+    if path and ident:
+        raise ToolError("give path or id, not both")
+    if path:
+        return ["--path", path]
+    if ident:
+        return ["--id", ident]
+    if required:
+        raise ToolError("give path, or id (the element's accessibility identifier)")
+    return []
+
+
 def to_points(a, xk="x", yk="y"):
     """Convert coordinates given in screenshot pixels into screen points if asked."""
     try:
@@ -242,9 +256,7 @@ def t_list_apps(a):
 
 
 def t_ax_tree(a):
-    args = ["tree"] + app_args(a)
-    if str_arg(a, "path"):
-        args += ["--path", a["path"]]
+    args = ["tree"] + app_args(a) + target_args(a)
     if a.get("depth") is not None:
         args += ["--depth", int_arg(a, "depth", 25, 0, 100)]
     args += ["--max", int_arg(a, "max_nodes", 400, 1, 5000)]
@@ -255,13 +267,15 @@ def t_ax_tree(a):
 
 def t_ax_find(a):
     args = ["find"] + app_args(a)
-    role, text = str_arg(a, "role"), str_arg(a, "text")
+    role, text, ident = str_arg(a, "role"), str_arg(a, "text"), str_arg(a, "id")
     if role:
         args += ["--role", role]
     if text:
         args += ["--text", text]
-    if not (role or text):
-        raise ToolError("give role and/or text")
+    if ident:
+        args += ["--id", ident]
+    if not (role or text or ident):
+        raise ToolError("give role, text and/or id")
     args += ["--limit", int_arg(a, "limit", 30, 1, 500)]
     return vmui(*args)
 
@@ -272,7 +286,7 @@ def t_ax_hit(a):
 
 
 def t_ax_press(a):
-    args = ["press"] + app_args(a) + ["--path", str_arg(a, "path", required=True)]
+    args = ["press"] + app_args(a) + target_args(a, required=True)
     if str_arg(a, "action"):
         args += ["--action", a["action"]]
     return vmui(*args)
@@ -282,14 +296,11 @@ def t_ax_set_value(a):
     value = a.get("value")
     if not isinstance(value, str):
         raise ToolError("value must be a string")
-    return vmui("setvalue", *app_args(a), "--path", str_arg(a, "path", required=True), "--value", value)
+    return vmui("setvalue", *app_args(a), *target_args(a, required=True), "--value", value)
 
 
 def t_focus(a):
-    args = ["focus"] + app_args(a)
-    if str_arg(a, "path"):
-        args += ["--path", a["path"]]
-    return vmui(*args)
+    return vmui("focus", *app_args(a), *target_args(a))
 
 
 def t_open_app(a):
@@ -341,6 +352,7 @@ def t_key(a):
 
 
 APP = {"type": "string", "description": "App name or bundle id. Omit for the frontmost app."}
+ID = {"type": "string", "description": "The element's exact accessibility identifier, instead of path. Stable across runs; must match exactly one element."}
 XY = {"x": {"type": "number"}, "y": {"type": "number"}}
 FROM_SHOT = {"type": "boolean", "description": "Coordinates are pixels in the last vm_screenshot image rather than screen points."}
 
@@ -356,23 +368,23 @@ TOOLS = [
      "Accessibility tree of an app, one element per line: `path role \"title\" value=… [x,y wxh] (actions)`. "
      "Frames are screen points. Paths are child indexes from the app element and go stale when the UI changes. "
      "Empty unlabeled groups are collapsed. The menu bar is omitted unless include_menus.",
-     {"app": APP, "path": {"type": "string", "description": "Start at this element, e.g. \"0.2\"."},
+     {"app": APP, "path": {"type": "string", "description": "Start at this element, e.g. \"0.2\"."}, "id": ID,
       "depth": {"type": "integer"}, "max_nodes": {"type": "integer", "description": "Default 400."},
       "include_menus": {"type": "boolean"}}, []),
     ("vm_ax_find", t_ax_find,
      "Find elements by role (e.g. button, AXTextField, AXCloseButton) and/or text in title, "
-     "description, value or identifier. Returns paths, frames and centers in points.",
-     {"app": APP, "role": {"type": "string"}, "text": {"type": "string"}, "limit": {"type": "integer"}}, []),
+     "description, value or identifier, and/or by exact identifier (id). Returns paths, frames and centers in points.",
+     {"app": APP, "role": {"type": "string"}, "text": {"type": "string"}, "id": ID, "limit": {"type": "integer"}}, []),
     ("vm_ax_hit", t_ax_hit, "Which accessibility element is at a screen point.",
      {**XY, "from_screenshot": FROM_SHOT}, ["x", "y"]),
     ("vm_ax_press", t_ax_press,
-     "Perform an accessibility action on an element by path (default AXPress). More reliable than clicking.",
-     {"app": APP, "path": {"type": "string"}, "action": {"type": "string", "description": "e.g. AXPress, AXOpen, AXRaise, AXConfirm"}},
-     ["path"]),
-    ("vm_ax_set_value", t_ax_set_value, "Set an element's AXValue directly (text fields, text areas).",
-     {"app": APP, "path": {"type": "string"}, "value": {"type": "string"}}, ["path", "value"]),
-    ("vm_focus", t_focus, "Bring an app to the front, or give keyboard focus to one of its elements by path.",
-     {"app": APP, "path": {"type": "string"}}, []),
+     "Perform an accessibility action on an element, by path or id (default AXPress). More reliable than clicking.",
+     {"app": APP, "path": {"type": "string"}, "id": ID, "action": {"type": "string", "description": "e.g. AXPress, AXOpen, AXRaise, AXConfirm"}},
+     []),
+    ("vm_ax_set_value", t_ax_set_value, "Set an element's AXValue directly (text fields, text areas), by path or id.",
+     {"app": APP, "path": {"type": "string"}, "id": ID, "value": {"type": "string"}}, ["value"]),
+    ("vm_focus", t_focus, "Bring an app to the front, or give keyboard focus to one of its elements by path or id.",
+     {"app": APP, "path": {"type": "string"}, "id": ID}, []),
     ("vm_open_app", t_open_app, "Launch or activate an app by name (\"TextEdit\") or bundle id.",
      {"name": {"type": "string"}}, ["name"]),
     ("vm_click", t_click, "Click at a screen point (points, top-left origin, same as AX frames).",

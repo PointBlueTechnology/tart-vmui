@@ -132,6 +132,14 @@ Prefer `vm_ax_find` + `vm_ax_press` over coordinate clicks: it is exact and
 survives window moves. Paths are child indexes and go stale when the UI changes,
 so re-query after anything that opens, closes or reorders windows.
 
+When the app sets accessibility identifiers (`setAccessibilityIdentifier` in
+AppKit, `.accessibilityIdentifier(_:)` in SwiftUI), pass `id` instead of `path`
+to `vm_ax_tree`, `vm_ax_find`, `vm_ax_press`, `vm_ax_set_value` and `vm_focus`.
+An identifier stays valid across runs and UI changes, so it suits scripted
+tests. It must match exactly one element: none or several is an error that
+lists the matching paths, never a guess. A stale path whose indexes still exist
+silently selects a different element, which an identifier can't.
+
 ## Coordinates
 
 AX frames and all input tools use global display **points**, top-left origin.
